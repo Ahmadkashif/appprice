@@ -118,7 +118,9 @@ export function offerResults(b: Book): { offer: OfferRow; dishes: string[]; resu
 // Price lists
 
 export type Plan = { app: App; goal: Goal; limit: number; ending: Ending; offers: boolean };
-export type ListRow = { id: string; name: string; app: App; goal: string; limit_pct: number; ending: Ending; rates: string; state: "draft" | "approved"; approved_by: string; approved_at: string | null; live_on: string | null; created_at: string };
+export type ListRow = { id: string; name: string; app: App; goal: string; limit_pct: number; ending: Ending; rates: string; state: "draft" | "approved"; approved_by: string; approved_at: string | null; live_on: string | null; finished_at: string | null; created_at: string };
+/** The ticked prices of a list as somebody approved them, before it was opened again. */
+export type ApprovedRow = { id: string; list_id: string; approved_by: string; approved_at: string; opened_by: string; lines: string; created_at: string };
 export type LineRow = { id: string; list_id: string; dish_id: string | null; name: string; position: number; now: number; store: number | null; food: number; pack: number; bag: number; sold: number; suggested: number; state: string; needed: number | null; chosen: number; ticked: number };
 export type Kept = { fees: number; offers: number; from: Rate["from"]; orders: number };
 /** The suggestions for each dish, and the dishes left out with the reason. */

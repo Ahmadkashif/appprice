@@ -23,6 +23,8 @@ export function makeList(ws: Where, b: Book, p: z.infer<typeof PlanShape>): List
 }
 export const getList = (ws: Pick<Where, "data">, id: string) => ({ list: ws.data.get<ListRow>("price_list", id, "That price list"), lines: ws.data.list<LineRow>("price_line", { where: { list_id: id }, order: "position", limit: 5000 }) });
 
+/** Why only an owner can delete a list. */
+export const APPROVED = "This price list was approved.";
 export const ListChange = z.discriminatedUnion("do", [
   z.object({ do: z.literal("lines"), lines: z.array(z.object({ id: z.string(), chosen: Cents, ticked: z.boolean() })).min(1).max(5000) }),
   z.object({ do: z.literal("name"), name: z.string().trim().min(1, "Give the list a name").max(120) }),
@@ -40,7 +42,7 @@ export function changeList(ws: Where, id: string, v: z.infer<typeof ListChange>,
       case "name": return set({ name: v.name });
       case "lines": only(list.state === "draft", "This list is approved. Open it again to change a price."); for (const l of v.lines) { if (!lines.some((x) => x.id === l.id)) throw new Oops(404, "That line was not found."); ws.data.update("price_line", l.id, { chosen: l.chosen, ticked: l.ticked }); } return list;
       case "approve": only(list.state === "draft", "This list is approved already."); only(lines.some((l) => l.ticked && l.chosen !== l.now), "No ticked dish has a new price. Tick at least one."); return set({ state: "approved", approved_by: ws.userName, approved_at: new Date().toISOString() });
-      case "reopen": only(list.state === "approved" && !list.live_on, list.live_on ? "These prices are in the app. Take that back first." : "This list is open."); return set({ state: "draft", approved_by: "", approved_at: null });
+      case "reopen": only(list.state === "approved" && !list.live_on, list.live_on ? "These prices are in the app. Take that back first." : "This list is open."); ws.data.insert("approved_prices", { list_id: id, approved_by: list.approved_by, approved_at: list.approved_at ?? "", opened_by: ws.userName, lines: lines.filter((l) => l.ticked && l.chosen !== l.now).map(({ name, now, chosen }) => ({ name, now, chosen })) }); return set({ state: "draft", approved_by: "", approved_at: null });
       case "live": only(list.state === "approved", "Approve the list first."); only(!list.live_on, "These prices are marked as in the app already."); only(v.day <= today, "Give the day they went in, not a day to come."); dishes((l) => l.chosen, () => true); return set({ live_on: v.day });
       case "not live": only(!!list.live_on, "These prices are not marked as in the app."); dishes((l) => l.now, (l, d) => JSON.parse(d.prices)[list.app] === l.chosen); return set({ live_on: null });
     }
