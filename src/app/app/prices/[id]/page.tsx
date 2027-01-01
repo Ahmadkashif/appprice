@@ -7,8 +7,9 @@ import { LiveForm, PriceEditor } from "@/client/prices";
 import { Print } from "@/client/print";
 import { appName, book, type Check, checkList, ENDINGS, goalWords, type Kept, type ListRow } from "@/product/books";
 import { getList } from "@/product/lists";
-import { nice, pct, plural, today, usd } from "@/product/words";
+import { nice, pct, plural, usd } from "@/product/words";
 import { pageWorkspace } from "@/server/page";
+import { dayOf, today } from "@/server/zone";
 
 export const metadata: Metadata = { title: "Price list" };
 const SAY = { better: "Earns more", worse: "Earns less", "too soon": "Too soon to say" };
@@ -27,7 +28,7 @@ export default async function Page({ params }: PageProps<"/app/prices/[id]">) {
       <p className="back no-print"><Link href="/app/prices">New prices</Link></p>
       <div className="row apart"><h1>{l.name}</h1>{!draft && <p className="row no-print" style={{ margin: 0 }}><a className="button quiet" href={`/api/prices/${id}/file`} download>Download as CSV</a><Print /></p>}</div>
       <p>For {name}. {goalWords(JSON.parse(l.goal), usd)}, at most {l.limit_pct}% above the in-store price. Prices end like {ENDINGS[l.ending].label}. {name} takes {pct(kept.fees, 1)}{kept.from === "orders" ? `, from your last ${kept.orders.toLocaleString("en-US")} delivery orders` : ", from the rate you gave"}{kept.offers > 0 && `, and your offers ${pct(kept.offers, 1)}`}.</p>
-      {!draft && <p className="note good">Approved by {l.approved_by} on {nice(l.approved_at)}.{l.live_on && ` In ${name} since ${nice(l.live_on)}.`}</p>}
+      {!draft && <p className="note good">Approved by {l.approved_by} on {nice(l.approved_at && dayOf(ws, l.approved_at))}.{l.live_on && ` In ${name} since ${nice(l.live_on)}.`}</p>}
       {check && <section className="sheet" aria-labelledby="work"><h2 id="work">Did it work?</h2>
         {!check.hasItems ? <p>We need reports that list the items in each order. <Link href="/app/reports">Add one</Link>.</p> : check.rows.every((r) => !r.answer) ? <p>There is too little to compare yet. Add reports with at least two full weeks of orders since {nice(l.live_on)}, so from {nice(check.ready)} on.</p> : <>
           <p>Each dish is compared with the same number of weeks before, and with what the rest of your menu did over those days.</p>
@@ -36,7 +37,7 @@ export default async function Page({ params }: PageProps<"/app/prices/[id]">) {
       </section>}
       <section className="sheet" aria-labelledby="lines"><h2 id="lines">{draft ? "Look at each price" : plural(lines.filter((x) => x.ticked && x.chosen !== x.now).length, "new price")}</h2><PriceEditor key={l.state} id={id} lines={lines} rates={kept} limit={l.limit_pct} editable={draft} /></section>
       {out.length > 0 && <details className="sheet"><summary>{plural(out.length, "dish", "dishes")} not in this list</summary><p>A dish needs a {name} price, an in-store price and a food cost.</p><ul>{out.map((d) => <li key={d.id}><Link href={`/app/dishes/${d.id}`}>{d.name}</Link></li>)}</ul></details>}
-      {!draft && !l.live_on && <section className="sheet no-print" aria-labelledby="live"><h2 id="live">Put them in {name}</h2><p>We never touch your {name} menu. Change the prices there, then tell us the day. After two weeks of orders we can say whether each one worked.</p><LiveForm id={id} day={today()} /></section>}
+      {!draft && !l.live_on && <section className="sheet no-print" aria-labelledby="live"><h2 id="live">Put them in {name}</h2><p>We never touch your {name} menu. Change the prices there, then tell us the day. After two weeks of orders we can say whether each one worked.</p><LiveForm id={id} day={today(ws)} /></section>}
       <p className="row no-print">{!draft && (l.live_on ? <Act quiet method="PATCH" path={`/api/prices/${id}`} body={{ do: "not live" }}>They are not in the app after all</Act> : <Act quiet method="PATCH" path={`/api/prices/${id}`} body={{ do: "reopen" }}>Open it again to change prices</Act>)}<Do path={`/api/prices/${id}`} method="DELETE" confirm={`Delete ${l.name}?`} then="/app/prices">Delete this list</Do></p>
     </>
   );

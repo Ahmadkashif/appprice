@@ -7,4 +7,3 @@ export const nice = (d: string | null | undefined) => (d ? new Date(`${d.slice(0
 export const monthName = (m: string) => new Date(`${m}-01T00:00:00Z`).toLocaleDateString("en-US", { timeZone: "UTC", month: "long", year: "numeric" });
 export const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;
 export const pct = (part: number, places = 0) => `${(part * 100).toFixed(places)}%`;
-export const today = () => new Date().toISOString().slice(0, 10);

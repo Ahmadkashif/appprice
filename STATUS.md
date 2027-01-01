@@ -24,8 +24,8 @@ The folder was copied without build output, installed from the lock file and run
 |---|---|
 | Dependency audit | 0 known problems |
 | Types | no errors |
-| Unit and API tests | 136 of 136 pass |
-| Browser tests, laptop and phone at 360 px, with accessibility checks | 16 of 16 pass |
+| Unit and API tests | 145 of 145 pass, on January 1, 2027, with each workspace on its own time zone |
+| Browser tests, laptop and phone at 360 px, with accessibility checks | 16 of 16 pass, run again the same day |
 | Lighthouse, home on a phone | performance 83 on the first run, on a very busy machine. Then six more runs: 90, 90, 93, 98, 99 and 100. Accessibility 99, then 100 after a heading was put in order, a change made after this run |
 | Lighthouse, home on a laptop | 100 performance, 99 accessibility before that change, 100 for the rest |
 | Lighthouse, how it works, pricing and method, phone and laptop | 97 to 100 performance, 100 for the rest |
