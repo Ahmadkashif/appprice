@@ -5,8 +5,9 @@ import { Do } from "@/client/account-forms";
 import { Act } from "@/client/bits";
 import { LiveForm, PriceEditor } from "@/client/prices";
 import { Print } from "@/client/print";
-import { appName, book, type Check, checkList, ENDINGS, goalWords, type Kept, type ListRow } from "@/product/books";
-import { getList } from "@/product/lists";
+import { appName, type ApprovedRow, book, type Check, checkList, ENDINGS, goalWords, type Kept, type ListRow } from "@/product/books";
+import { askOwner, canDelete } from "@/product/finished";
+import { APPROVED, getList } from "@/product/lists";
 import { nice, pct, plural, usd } from "@/product/words";
 import { pageWorkspace } from "@/server/page";
 import { dayOf, today } from "@/server/zone";
@@ -23,6 +24,7 @@ export default async function Page({ params }: PageProps<"/app/prices/[id]">) {
   if (!ws.data.find<ListRow>("price_list", id)) notFound();
   const { list: l, lines } = getList(ws, id), b = book(ws), kept = JSON.parse(l.rates) as Kept, name = appName(b, l.app), draft = l.state === "draft", check = l.live_on ? checkList(b, l, lines) : null;
   const out = draft ? b.dishes.filter((d) => !lines.some((x) => x.dish_id === d.id)) : [];
+  const before = ws.data.list<ApprovedRow>("approved_prices", { where: { list_id: id }, desc: true });
   return (
     <>
       <p className="back no-print"><Link href="/app/prices">New prices</Link></p>
@@ -36,9 +38,11 @@ export default async function Page({ params }: PageProps<"/app/prices/[id]">) {
           <p><small>The dark bar is every change in sales that fits your orders, nine times in ten. The red line is how much you can lose before the higher price earns less. We say &ldquo;earns more&rdquo; only when the whole bar is right of it. Weather, holidays and a new rival nearby are not taken out. <Link href="/method">How well this works</Link></small></p></>}
       </section>}
       <section className="sheet" aria-labelledby="lines"><h2 id="lines">{draft ? "Look at each price" : plural(lines.filter((x) => x.ticked && x.chosen !== x.now).length, "new price")}</h2><PriceEditor key={l.state} id={id} lines={lines} rates={kept} limit={l.limit_pct} editable={draft} /></section>
+      {before.map((a) => <details key={a.id} className="sheet no-print"><summary>Approved before, by {a.approved_by} on {nice(dayOf(ws, a.approved_at))}</summary><p>{a.opened_by} opened the list again on {nice(dayOf(ws, a.created_at))}. These were the new prices:</p><ul>{(JSON.parse(a.lines) as { name: string; now: number; chosen: number }[]).map((x, i) => <li key={i}>{x.name}, {usd(x.now)} to {usd(x.chosen)}</li>)}</ul></details>)}
       {out.length > 0 && <details className="sheet"><summary>{plural(out.length, "dish", "dishes")} not in this list</summary><p>A dish needs a {name} price, an in-store price and a food cost.</p><ul>{out.map((d) => <li key={d.id}><Link href={`/app/dishes/${d.id}`}>{d.name}</Link></li>)}</ul></details>}
       {!draft && !l.live_on && <section className="sheet no-print" aria-labelledby="live"><h2 id="live">Put them in {name}</h2><p>We never touch your {name} menu. Change the prices there, then tell us the day. After two weeks of orders we can say whether each one worked.</p><LiveForm id={id} day={today(ws)} /></section>}
-      <p className="row no-print">{!draft && (l.live_on ? <Act quiet method="PATCH" path={`/api/prices/${id}`} body={{ do: "not live" }}>They are not in the app after all</Act> : <Act quiet method="PATCH" path={`/api/prices/${id}`} body={{ do: "reopen" }}>Open it again to change prices</Act>)}<Do path={`/api/prices/${id}`} method="DELETE" confirm={`Delete ${l.name}?`} then="/app/prices">Delete this list</Do></p>
+      <p className="row no-print">{!draft && (l.live_on ? <Act quiet method="PATCH" path={`/api/prices/${id}`} body={{ do: "not live" }}>They are not in the app after all</Act> : <Act quiet method="PATCH" path={`/api/prices/${id}`} body={{ do: "reopen" }}>Open it again to change prices</Act>)}{canDelete(ws, l) && <Do path={`/api/prices/${id}`} method="DELETE" confirm={`Delete ${l.name}?`} then="/app/prices">Delete this list</Do>}</p>
+      {!canDelete(ws, l) && <p className="no-print"><small>{APPROVED} {askOwner(ws)}</small></p>}
     </>
   );
 }

@@ -167,3 +167,7 @@ export function saveOffer(ws: Where, v: z.infer<typeof OfferShape>, id?: string)
 export const BundleShape = z.object({ name: Name("combo"), app: AppId, dishes: z.array(z.string()).min(2, "Choose at least two dishes.").max(8), price: Cents.min(1, "Give the combo a price.") });
 export type BundleRow = { id: string; name: string; app: string; dishes: string; price: number; added_by: string };
 export function saveBundle(ws: Where, v: z.infer<typeof BundleShape>, id?: string) { appOf(ws, v.app); for (const d of v.dishes) ws.data.get("dish", d, "One of the dishes"); return id ? ws.data.update<BundleRow>("bundle", id, v, "That combo") : ws.data.insert<BundleRow>("bundle", { ...v, added_by: ws.userName }); }
+
+/** What the history keeps of an offer or a combo that is changed or deleted. */
+export const offerLog = (o: OfferRow) => ({ name: o.name, kind: o.kind, app: o.app, from_day: o.from_day, to_day: o.to_day, dishes: JSON.parse(o.dishes) as string[] });
+export const comboLog = (c: BundleRow) => ({ name: c.name, app: c.app, price: c.price, dishes: JSON.parse(c.dishes) as string[], added_by: c.added_by });
