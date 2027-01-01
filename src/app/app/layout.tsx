@@ -6,6 +6,7 @@ import { Menu } from "@/client/menu";
 import { nice } from "@/product/words";
 import { pageWorkspace } from "@/server/page";
 import { standing } from "@/server/plans";
+import { dayOf } from "@/server/zone";
 
 export default async function AppLayout({ children }: { children: ReactNode }) {
   const ws = await pageWorkspace(), { state, trialEndsAt, billing } = standing(ws.id);
@@ -19,7 +20,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
       </div></header>
       <div className="tabs"><div><Tabs label="Main" items={[["/app", "Month"], ["/app/dishes", "Dishes"], ["/app/orders", "Orders"], ["/app/prices", "New prices"], ["/app/offers", "Offers"], ["/app/combos", "Combos"]]} /></div></div>
       {state === "sample" && <p role="note" className="banner"><span>This is a made-up sub shop with made-up orders. It is deleted after 24 hours. <Link href="/sign-up">Create an account to use your own</Link></span></p>}
-      {state === "trial" && billing && <p role="note" className="banner"><span>Free trial until {nice(trialEndsAt)}. <Link href="/app/settings#plan">See plans</Link></span></p>}
+      {state === "trial" && billing && <p role="note" className="banner"><span>Free trial until {nice(dayOf(ws, trialEndsAt))}. <Link href="/app/settings#plan">See plans</Link></span></p>}
       {state === "ended" && <p role="note" className="banner"><span>Your free trial has ended. You can read and export everything. <Link href="/app/settings#plan">Choose a plan to make changes</Link></span></p>}
       <main id="main">{children}</main>
     </>

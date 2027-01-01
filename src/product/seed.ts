@@ -7,7 +7,8 @@ import type { Scoped } from "../server/scoped.ts";
 import { book, type LineRow } from "./books.ts";
 import { changeList, makeList } from "./lists.ts";
 import { addDish, addReport, BundleShape, DishShape, IngredientShape, type IngredientRow, OfferShape, saveBundle, saveOffer, saveShop, setNames, ShopShape, type Where } from "./records.ts";
-import { monthName, today } from "./words.ts";
+import { monthName } from "./words.ts";
+import { today } from "../server/zone.ts";
 
 /** The same made-up numbers every time. */
 function dice(seed: number) { let a = seed; return () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
@@ -35,7 +36,7 @@ const m = (c: number) => (c / 100).toFixed(2), q = (s: string) => (/[",]/.test(s
 
 /** Fills a sample workspace through the same steps a restaurant takes. Every name and amount here is made up. */
 export async function seedSample({ id, data }: { id: string; data: Scoped }) {
-  const ws: Where = { id, data, userId: null, userName: "Sam Sample" }, end = monthEnd(addDays(`${today().slice(0, 8)}01`, -1)), months: string[] = [];
+  const ws: Where = { id, data, userId: null, userName: "Sam Sample" }, end = monthEnd(addDays(`${today(ws).slice(0, 8)}01`, -1)), months: string[] = [];
   for (let d = end, i = 0; i < 4; i++) { months.unshift(d); d = addDays(`${d.slice(0, 8)}01`, -1); }
   const start = `${months[0]!.slice(0, 8)}01`, live = addDays(end, -55), rand = dice(28);
   saveShop(ws, ShopShape.parse({ bag: 54, nyc: false, apps: [{ id: "doordash", name: "DoorDash", plan: "Plus", delivery: 25, pickup: 6 }, { id: "ubereats", name: "Uber Eats", plan: "Premium", delivery: 30, pickup: 7 }] }));
@@ -45,8 +46,8 @@ export async function seedSample({ id, data }: { id: string; data: Scoped }) {
   // The prices the restaurant changed eight weeks before the last day.
   const first = book(ws), made = makeList(ws, first, { name: "First fix, DoorDash", app: "doordash", goal: { kind: "share", pct: 40 }, limit: 25, ending: "49", offers: false }), lines = data.list<LineRow>("price_line", { where: { list_id: made.id }, order: "position" });
   const keep = new Set(["Chicken wings, 8", "Italian sub", "Cheesesteak", "Kids turkey sub", "Turkey club sub"]);
-  changeList(ws, made.id, { do: "lines", lines: lines.map((l) => ({ id: l.id, chosen: l.chosen, ticked: keep.has(l.name) && l.chosen !== l.now })) }, today());
-  changeList(ws, made.id, { do: "approve" }, today()); changeList(ws, made.id, { do: "live", day: live }, today()); data.update("price_list", made.id, { approved_at: `${addDays(live, -1)}T15:00:00.000Z` });
+  changeList(ws, made.id, { do: "lines", lines: lines.map((l) => ({ id: l.id, chosen: l.chosen, ticked: keep.has(l.name) && l.chosen !== l.now })) }, today(ws));
+  changeList(ws, made.id, { do: "approve" }, today(ws)); changeList(ws, made.id, { do: "live", day: live }, today(ws)); data.update("price_list", made.id, { approved_at: `${addDays(live, -1)}T15:00:00.000Z` });
   const now = new Map(lines.filter((l) => keep.has(l.name)).map((l) => [l.name, l.chosen]));
 
   const total = MENU.reduce((n, x) => n + x.often, 0), pick = (list = MENU) => { let r = rand() * (list === MENU ? total : list.reduce((n, x) => n + x.often, 0)); for (const x of list) if ((r -= x.often) < 0) return x; return list[0]!; };
