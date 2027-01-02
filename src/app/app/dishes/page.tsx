@@ -3,10 +3,10 @@ import Link from "next/link";
 import { DishForm, EMPTY } from "@/client/dish-form";
 import { Bite } from "@/client/sub";
 import { atCounter, grade } from "@/engine/price";
-import { book, nowAt } from "@/product/books";
+import { book, nowAt, rateDoubts } from "@/product/books";
 import { plural, usd } from "@/product/words";
 import { pageWorkspace } from "@/server/page";
-import { Amount, Filters, one, Pages, query, Start } from "../parts";
+import { Amount, Doubt, Filters, one, Pages, query, Start } from "../parts";
 
 export const metadata: Metadata = { title: "Dishes" };
 const EACH = 100, WORD = { loses: "Loses money", thin: "Thin", fine: "Fine" };
@@ -22,6 +22,7 @@ export default async function Page({ searchParams }: PageProps<"/app/dishes">) {
       <div className="row apart"><h1>Dishes</h1><p className="row" style={{ margin: 0 }}><Link className="button quiet" href="/app/dishes/import">Add from a spreadsheet</Link>{b.unknown.length > 0 && <Link className="button quiet" href="/app/names">Match {plural(b.unknown.length, "name")}</Link>}</p></div>
       {(added > 0 || updated > 0) && <p className="note good" role="status">{plural(added, "dish", "dishes")} added{updated > 0 && ` and ${updated} updated`}.</p>}
       <p>What one sale leaves you at today&apos;s prices, after the app, food and packaging. It is before your staff and rent. The thinnest come first.</p>
+      <Doubt list={rateDoubts(b)} />
       {b.dishes.length > 0 && <><Filters label="Which dishes" at={`/app/dishes${query({ show })}`} items={[["/app/dishes", "All"], ["/app/dishes?show=low", "Thin or losing"], ["/app/dishes?show=missing", "Something missing"]]} />
       {b.dishes.length > 12 && <form className="row" role="search" style={{ marginBottom: "1rem" }}><input type="hidden" name="show" value={show} /><input type="search" name="q" aria-label="Find a dish" placeholder="Find a dish" defaultValue={one(v.q)} style={{ width: "min(100%, 18rem)" }} /><button className="quiet">Find</button></form>}
       <div className="sheet">{rows.length ? <table className="stack"><thead><tr><th scope="col">Dish</th><th scope="col" className="n">Food</th><th scope="col" className="n">In store</th><th scope="col" className="n">Leaves at the counter</th>{b.shop.apps.map((a) => <th scope="col" key={a.id}>{a.name}</th>)}</tr></thead><tbody>{rows.slice((page - 1) * EACH, page * EACH).map(({ d, at, counter }) => (

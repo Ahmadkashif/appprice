@@ -13,6 +13,9 @@ export const cutsOfOrder = (r: OrderResult): Partial<Record<Cut, number>> => ({ 
 export function Amount({ v }: { v: number | null }) { return v === null ? <span className="none">Not known</span> : <span className={v < 0 ? "loses" : undefined}>{usd(v)}</span>; }
 export function FeeRows({ fees }: { fees: Fees }) { return FEES.filter((k) => fees[k]).map((k) => <tr key={k}><th scope="row">{FEE[k]}</th><td className="n">{usd(-fees[k])}</td></tr>); }
 
+/** Said beside a result that the apps' own payouts don't confirm. Nothing when they do. */
+export function Doubt({ list, children }: { list: { app: string; say: string }[]; children?: ReactNode }) { return list.length ? <div className="note" data-part="doubt"><p><strong>Not confirmed.</strong> {list.map((d) => d.say).join(" ")}{children && <> {children}</>}</p></div> : null; }
+
 /** What stands between the owner and a full picture, most useful first. */
 export function todo(b: Book): { text: string; href: string; go: string }[] {
   const out: { text: string; href: string; go: string }[] = [], sold = new Set(b.orders.flatMap((o) => o.lines.map((l) => l.dish))), costless = b.dishes.filter((d) => d.food === null), bare = b.orders.length > 0 && !b.orders.some((o) => o.lines.length) && !b.totals.length;

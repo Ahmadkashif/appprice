@@ -120,3 +120,46 @@ test("another restaurant's dishes can't be named in a record", async () => {
   const i = (await a.ok("POST", "/api/ingredients", { name: "Beef", pack: 1, size: 1, unit: "lb" })).ingredient.id;
   expect((await b.post("/api/dishes", { name: "y", recipe: { portions: 1, waste: 0, uses: [{ ingredient: i, qty: 1, unit: "lb" }] } })).status).toBe(400);
 });
+
+describe("what the payouts don't confirm", () => {
+  const rows = (head: string, cells: string, n = 30) => [`Order ID,Date,${head}`, ...Array.from({ length: n }, (_, i) => `B${i},2026-11-${String((i % 28) + 1).padStart(2, "0")},${cells}`)].join("\n");
+  const boost = rows("Subtotal,Commission,Visibility boost", "20.00,-6.00,-1.50"), lineFor = (n = 30) => ["Order ID,Item name,Quantity,Total price", ...Array.from({ length: n }, (_, i) => `B${i},Plate,1,20.00`)].join("\n");
+  /** One dish at $20.00 in the app and $18.00 in store, with $13.00 of food and no bag. */
+  const plate = async () => { const p = await signUp(); await p.ok("PUT", "/api/shop", { bag: 0, nyc: false, apps: [{ id: "doordash", name: "DoorDash", plan: "Premier", delivery: 30, pickup: 6 }] }); await p.ok("POST", "/api/dishes", { name: "Plate", store: 1800, food: 1300, prices: { doordash: 2000 } }); return p; };
+  const settled = (text: string, more: object) => { const f = report(text, "orders"), a = about(text, "orders"); f.set("about", JSON.stringify({ ...a, guess: { ...a.guess, ...more } })); return f; };
+  const list = async (p: Awaited<ReturnType<typeof signUp>>) => (await p.ok("POST", "/api/prices", { name: "x", app: "doordash", limit: 40, ending: "0", goal: { kind: "least", cents: 100 } })).list.id as string;
+
+  test("a report with an open question is not saved, whoever sends it", async () => {
+    const p = await plate(), r = await p.post("/api/reports", report(boost, "orders"));
+    expect([r.status, (await r.json()).error]).toEqual([422, 'Answer this first: what is "Visibility boost"?']); expect((await p.ok("GET", "/api/files")).files).toHaveLength(0);
+    for (const [text, say] of [[rows("Gross sales,Tax,Commission", "21.60,1.60,-6.00"), 'is the sales tax inside "Gross sales"?'], [rows("Subtotal,Commission", "20.00,0.30"), 'is "Commission" in dollars or a share of the sales?'], [rows("Sales (incl. tax),Commission", "21.60,-6.00"), "what is your sales tax rate?"]] as const) expect((await (await p.post("/api/reports", report(text, "orders"))).json()).error).toContain(say);
+    expect((await p.post("/api/reports", settled(rows("Sales (incl. tax),Commission", "21.60,-6.00"), { taxRate: 20.01 }))).status).toBe(400);
+  });
+  test("the fee counts, the month says it is not confirmed, and the price needs a person's word", async () => {
+    const p = await plate(), columns = about(boost, "orders").guess.columns.map((c, i) => (i === 4 ? "other" as const : c));
+    await p.ok("POST", "/api/reports", settled(boost, { columns, settled: [4] })); await p.ok("POST", "/api/reports", report(lineFor(), "items"));
+    const m = await month(p); expect(m.all.known.profit).toBe(-50 * 30);
+    expect(m.not_confirmed).toEqual([{ app: "doordash", say: "DoorDash's report gives no payout for these 30 orders, so a fee it doesn't list would not show here." }]);
+    expect(await (await p.get("/api/month/file?m=2026-11")).text()).toContain("Not confirmed");
+    const id = await list(p), l = await p.ok("GET", `/api/prices/${id}`), line = l.lines[0], patch = (v: object) => p.call("PATCH", `/api/prices/${id}`, v);
+    // ($1.00 + $13.00) / (1 - 37.5%) = $22.40.
+    expect([line.chosen, line.ticked]).toEqual([2240, 0]);
+    await patch({ do: "lines", lines: [{ id: line.id, chosen: 2240, ticked: true }] });
+    const no = await patch({ do: "approve" }); expect([no.status, (await no.json()).error]).toEqual([409, expect.stringContaining("The payouts don't confirm the fees")]);
+    expect(await (await p.get(`/api/prices/${id}/file`)).text()).toContain("fees not confirmed by payouts");
+    expect((await patch({ do: "approve", anyway: true })).status).toBe(200);
+  });
+  test("an offer that only shows in the payout is told by its size", async () => {
+    const p = await plate(); await p.ok("POST", "/api/reports", report(rows("Subtotal,Commission,Net payout", "20.00,-6.00,10.00"), "orders")); await p.ok("POST", "/api/reports", report(lineFor(), "items"));
+    expect((await month(p)).not_confirmed[0].say).toContain("$120.00 less than our sum, on 30 of 30 orders"); expect((await p.ok("GET", `/api/prices/${await list(p)}`)).lines[0].ticked).toBe(0);
+  });
+  test("payouts that match say nothing and need no extra word", async () => {
+    const p = await plate(); await p.ok("POST", "/api/reports", report(rows("Subtotal,Commission,Net payout", "20.00,-6.00,14.00"), "orders"));
+    expect((await month(p)).not_confirmed).toEqual([]); const id = await list(p), l = (await p.ok("GET", `/api/prices/${id}`)).lines[0];
+    expect((await p.call("PATCH", `/api/prices/${id}`, { do: "lines", lines: [{ id: l.id, chosen: 2100, ticked: true }] })).status).toBe(200); expect((await p.call("PATCH", `/api/prices/${id}`, { do: "approve" })).status).toBe(200);
+  });
+  test("the sample is confirmed everywhere, so nothing in it changes", async () => {
+    const s = new (await import("./helpers")).Browser(); await s.ok("POST", "/api/sample"); const { months } = await s.ok("GET", "/api/month");
+    for (const m of months) expect((await s.ok("GET", `/api/month?m=${m}`)).not_confirmed).toEqual([]);
+  });
+});

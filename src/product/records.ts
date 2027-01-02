@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { isDay } from "../engine/dates.ts";
+import { asks } from "../engine/read/asks.ts";
 import { type Guess, FIELDS, missing, plainName, takeItems, takeOrders } from "../engine/read/columns.ts";
 import { openFile, textOf } from "../engine/read/open.ts";
 import { CannotRead } from "../engine/read/sheet.ts";
@@ -94,8 +95,8 @@ export function addMenu(ws: Where, { app, same, rows }: z.infer<typeof MenuShape
 // Reports
 
 const F = FIELDS.orders.concat(FIELDS.items, FIELDS.totals).map((f) => f.field) as [string, ...string[]];
-export const ReportShape = z.object({ app: AppId, kind: z.enum(["orders", "items", "totals"]), sheet: z.string().max(300).default(""), from: z.string().default(""), to: z.string().default(""), guess: z.object({ head: z.number().int().min(-1).max(20_050), columns: z.array(z.enum(F).nullable()).max(120), repeat: z.enum(["add", "same"]) }) });
-export type Counts = { orders: number; rows: number; charges: number; wrong: { row: number; why: string }[]; wrongs: number; told: number; fits: number };
+export const ReportShape = z.object({ app: AppId, kind: z.enum(["orders", "items", "totals"]), sheet: z.string().max(300).default(""), from: z.string().default(""), to: z.string().default(""), guess: z.object({ head: z.number().int().min(-1).max(20_050), columns: z.array(z.enum(F).nullable()).max(120), repeat: z.enum(["add", "same"]), settled: z.array(z.number().int().min(0).max(120)).max(121).optional(), unit: z.record(z.string().regex(/^\d{1,3}$/), z.enum(["money", "share"])).optional(), tax: z.enum(["in", "out"]).optional(), taxRate: z.number().positive("Give a sales tax rate above zero.").max(20, "Give a sales tax rate up to 20%.").optional() }) });
+export type Counts = { orders: number; rows: number; charges: number; wrong: { row: number; why: string }[]; wrongs: number; told: number; fits: number; /** Columns with money that somebody chose to leave out. */ left?: string[] };
 export type ReportRow = { id: string; app: string; kind: "orders" | "items" | "totals"; file_id: string | null; file_name: string; file_hash: string; from_day: string; to_day: string; counts: string; added_by: string; created_at: string };
 
 /** Reads the report again on this side, with the columns the person agreed to, and saves its rows and the file together. */
@@ -107,6 +108,8 @@ export async function addReport(ws: Where, given: { name: string; bytes: Uint8Ar
   if (!sheet) throw new Oops(422, "There is nothing in this file.", "cannot_read");
   const need = missing(v.kind, guess.columns);
   if (need.length) throw new Oops(422, `Choose the column for: ${need.map((f) => f.label.toLowerCase()).join(", ")}.`, "columns");
+  const open = v.kind === "orders" ? asks(sheet.rows, guess) : [];
+  if (open.length) throw new Oops(422, `Answer this first: ${[...new Set(open.map((a) => (a.kind === "column" ? `what is "${a.name || `column ${a.at + 1}`}"?` : a.kind === "unit" ? `is "${a.name}" in dollars or a share of the sales?` : a.why === "rate" ? "what is your sales tax rate?" : `is the sales tax inside "${a.name}"?`)))].join(" ")}`, "columns");
   const o = v.kind === "orders" ? takeOrders(sheet.rows, guess) : null, i = v.kind === "orders" ? null : takeItems(sheet.rows, v.kind, guess);
   if (o ? !o.events.length && !o.charges.length : !i!.rows.length) throw new Oops(422, "No rows could be read with these columns. Check the choice above each column.", "columns");
   const days = v.kind === "totals" ? [v.from, v.to] : o ? [o.from, o.to] : [i!.rows.map((r) => r.day).filter(Boolean).sort()[0] ?? "", i!.rows.map((r) => r.day).filter(Boolean).sort().at(-1) ?? ""];
@@ -116,7 +119,7 @@ export async function addReport(ws: Where, given: { name: string; bytes: Uint8Ar
   try {
     const twin = ws.data.list<ReportRow>("report", { where: { app: v.app, kind: v.kind, file_hash: file.sha256 + mark } })[0];
     if (twin) throw new Oops(409, `This report is here already, added as "${twin.file_name}". Nothing was counted twice.`, "same_file");
-    const wrong = (o ?? i)!.wrong, counts: Counts = { orders: o ? o.orders.length : v.kind === "items" ? new Set(i!.rows.map((r) => r.ref.toLowerCase())).size : 0, rows: o ? o.events.length : i!.rows.length, charges: o?.charges.length ?? 0, wrong: wrong.slice(0, 20), wrongs: wrong.length, told: o?.told ?? 0, fits: o?.fits ?? 0 };
+    const wrong = (o ?? i)!.wrong, counts: Counts = { orders: o ? o.orders.length : v.kind === "items" ? new Set(i!.rows.map((r) => r.ref.toLowerCase())).size : 0, rows: o ? o.events.length : i!.rows.length, charges: o?.charges.length ?? 0, wrong: wrong.slice(0, 20), wrongs: wrong.length, told: o?.told ?? 0, fits: o?.fits ?? 0, ...(o && guess.settled?.length ? { left: guess.settled.filter((c) => !guess.columns[c]).map((c) => sheet.rows[guess.head]?.[c]?.trim().slice(0, 80) || `Column ${c + 1}`) } : {}) };
     return db().transaction(() => {
       const r = ws.data.insert<ReportRow>("report", { app: v.app, kind: v.kind, file_id: file.id, file_name: sheets.length > 1 ? `${given.name}, ${sheet.name}`.slice(0, 300) : given.name, file_hash: file.sha256 + mark, from_day: days[0], to_day: days[1], counts, added_by: ws.userName });
       if (o) {

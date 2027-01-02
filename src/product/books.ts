@@ -1,5 +1,6 @@
 import { apps as known, appName as stock } from "../engine/apps.ts";
 import { type Answer, didItWork, type Sale, verdict, type Verdict } from "../engine/change.ts";
+import { type Check as Payouts, checkOf, sayCheck, sure } from "../engine/check.ts";
 import { addDays, daysBetween, monthEnd, monthOf } from "../engine/dates.ts";
 import { type Event, mergeOrders, nearest, offBy, payoutWay, plainName } from "../engine/read/columns.ts";
 import { bundle, canLose, ENDINGS, type Ending, type Goal, left, suggest } from "../engine/price.ts";
@@ -91,7 +92,7 @@ export const inMonth = (b: Book, m: string) => over(b, `${m}-01`, monthEnd(`${m}
 export const pickMonth = (b: Book, asked?: string) => (asked && b.months.includes(asked) ? asked : b.months[0] ?? "");
 
 /** What an app takes from a delivery order, from the restaurant's own last eight weeks, or from its plan when there are too few. */
-export type Rate = { fees: number; offers: number; from: "orders" | "plan"; orders: number; bag: number };
+export type Rate = { fees: number; offers: number; from: "orders" | "plan"; orders: number; bag: number; /** These orders against the app's own payouts. */ check: Payouts };
 const rated = new WeakMap<Book, Map<App, Rate>>();
 export function rateOf(b: Book, app: App): Rate {
   const mine = rated.get(b) ?? new Map<App, Rate>(), had = mine.get(app) ?? workRate(b, app);
@@ -102,7 +103,8 @@ function workRate(b: Book, app: App): Rate {
   const mine = b.orders.filter((o) => o.app === app && o.kind === "delivery"), last = mine[0]?.day ?? "", r = last ? over(b, addDays(last, -55), last, (o) => o.app === app && o.kind === "delivery") : null;
   // A refund is a slip in one order and is not a rate, so it is left out of the price.
   const got = r && rates(r.all), items = r ? r.orders.flatMap((o) => o.order.lines).filter((l) => l.dish !== NONE).reduce((n, l) => n + l.qty, 0) : 0, withItems = r ? r.orders.filter((o) => o.order.lines.length).length : 0, bag = items ? Math.round((b.shop.bag * withItems) / items) : b.shop.bag, set = b.shop.apps.find((a) => a.id === app);
-  return got && r!.all.orders >= 20 ? { ...got, from: "orders", orders: r!.all.orders, bag } : { fees: (set?.delivery ?? 0) / 100, offers: 0, from: "plan", orders: r?.all.orders ?? 0, bag };
+  const check = checkOf((r?.orders ?? []).map((o) => o.order as FullOrder));
+  return got && r!.all.orders >= 20 ? { ...got, from: "orders", orders: r!.all.orders, bag, check } : { fees: (set?.delivery ?? 0) / 100, offers: 0, from: "plan", orders: r?.all.orders ?? 0, bag, check };
 }
 export const priceOf = (b: Book, d: Pick<View, "id" | "prices">, app: App): number | null => d.prices[app] ?? b.seen.get(`${app}|${d.id}`) ?? null;
 
@@ -122,19 +124,26 @@ export type ListRow = { id: string; name: string; app: App; goal: string; limit_
 /** The ticked prices of a list as somebody approved them, before it was opened again. */
 export type ApprovedRow = { id: string; list_id: string; approved_by: string; approved_at: string; opened_by: string; lines: string; created_at: string };
 export type LineRow = { id: string; list_id: string; dish_id: string | null; name: string; position: number; now: number; store: number | null; food: number; pack: number; bag: number; sold: number; suggested: number; state: string; needed: number | null; chosen: number; ticked: number };
-export type Kept = { fees: number; offers: number; from: Rate["from"]; orders: number };
+export type Kept = { fees: number; offers: number; from: Rate["from"]; orders: number; /** Not there on lists made before we kept it. */ check?: Payouts };
 /** The suggestions for each dish, and the dishes left out with the reason. */
 export function planPrices(b: Book, p: Plan) {
-  const r = rateOf(b, p.app), use: Kept = { fees: r.fees, offers: p.offers ? r.offers : 0, from: r.from, orders: r.orders }, out: { name: string; id: string; why: string }[] = [], since = b.last ? addDays(b.last, -27) : "", sold = new Map<string, number>();
+  const r = rateOf(b, p.app), use: Kept = { fees: r.fees, offers: p.offers ? r.offers : 0, from: r.from, orders: r.orders, check: r.check }, out: { name: string; id: string; why: string }[] = [], since = b.last ? addDays(b.last, -27) : "", sold = new Map<string, number>();
   for (const o of b.orders) if (o.app === p.app && o.kind === "delivery" && o.day >= since) for (const l of o.lines) if (l.dish) sold.set(l.dish, (sold.get(l.dish) ?? 0) + l.qty);
   const lines = b.dishes.flatMap((d) => {
     const now = priceOf(b, d, p.app), why = now === null ? `It has no ${appName(b, p.app)} price.` : d.food === null ? "Its food cost is not known." : d.store === null ? "It has no in-store price." : "";
     if (why) { out.push({ name: d.name, id: d.id, why }); return []; }
     const s = suggest({ now: now!, store: d.store, food: d.food!, pack: d.pack, bag: r.bag }, use, p.goal, p.limit, p.ending);
-    return [{ dish_id: d.id, name: d.name, now: now!, store: d.store, food: d.food!, pack: d.pack, bag: r.bag, sold: sold.get(d.id) ?? 0, suggested: s.price, state: s.state, needed: s.needed, chosen: s.price, ticked: s.price > now! }];
+    return [{ dish_id: d.id, name: d.name, now: now!, store: d.store, food: d.food!, pack: d.pack, bag: r.bag, sold: sold.get(d.id) ?? 0, suggested: s.price, state: s.state, needed: s.needed, chosen: s.price, ticked: s.price > now! && sure(r.check) }];
   }).sort((x, y) => Number(y.ticked) - Number(x.ticked) || y.sold - x.sold || (x.name < y.name ? -1 : 1));
   return { rates: use, lines, out };
 }
+/** What the payouts don't confirm about some orders, app by app. Empty when they confirm everything. */
+export function doubts(b: Pick<Book, "shop">, orders: FullOrder[]): { app: App; say: string; check: Payouts }[] {
+  return [...new Set(orders.map((o) => o.app))].map((app) => ({ app, check: checkOf(orders.filter((o) => o.app === app)) })).filter((d) => !sure(d.check)).map((d) => ({ ...d, say: sayCheck(d.check, appName(b, d.app)) }));
+}
+/** The same for the rates that today's prices are worked out with. */
+export const rateDoubts = (b: Book, ids: App[] = b.shop.apps.map((a) => a.id)) => ids.map((app) => ({ app, check: rateOf(b, app).check })).filter((d) => !sure(d.check)).map((d) => ({ ...d, say: sayCheck(d.check, appName(b, d.app)) }));
+export const listCheck = (b: Book, l: Pick<ListRow, "rates" | "app">) => (JSON.parse(l.rates) as Kept).check ?? rateOf(b, l.app).check;
 export const goalWords = (g: Goal, usd: (c: number) => string) => (g.kind === "same" ? "Leave as much as a sale at the counter" : g.kind === "share" ? `Leave ${g.pct}% of the price` : `Leave at least ${usd(g.cents)} a dish`);
 export const lineSum = (l: LineRow, r: Kept) => { const d = { now: l.now, store: l.store, food: l.food, pack: l.pack, bag: l.bag }, a = left(l.now, d, r), z = left(l.chosen, d, r); return { leftNow: a, leftThen: z, canLose: l.chosen > l.now ? canLose(a, z) : null }; };
 export { ENDINGS };

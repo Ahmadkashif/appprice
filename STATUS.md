@@ -24,8 +24,8 @@ The folder was copied without build output, installed from the lock file and run
 |---|---|
 | Dependency audit | 0 known problems |
 | Types | no errors |
-| Unit and API tests | 151 of 151 pass, on January 1, 2027, with each workspace on its own time zone |
-| Browser tests, laptop and phone at 360 px, with accessibility checks | 16 of 16 pass, run again the same day |
+| Unit and API tests | 184 of 184 pass, on January 2, 2027, with each workspace on its own time zone |
+| Browser tests, laptop and phone at 360 px, with accessibility checks | 18 of 18 pass, run again on January 2, 2027 |
 | Lighthouse, home on a phone | performance 83 on the first run, on a very busy machine. Then six more runs: 90, 90, 93, 98, 99 and 100. Accessibility 99, then 100 after a heading was put in order, a change made after this run |
 | Lighthouse, home on a laptop | 100 performance, 99 accessibility before that change, 100 for the rest |
 | Lighthouse, how it works, pricing and method, phone and laptop | 97 to 100 performance, 100 for the rest |
@@ -35,7 +35,15 @@ The folder was copied without build output, installed from the lock file and run
 | The sample | Built as if on ten different days up to March 2028. It came out complete each time |
 | Docker | builds, answers its health check, and opens the sample |
 
+## Changed on January 2, 2027
+- **A column with money that we don't know is asked about before the report is saved**, on the page and by the server. So is an offer that the app may have paid for, a second sales figure, a commission that looks like a share (0.30 or 30), and sales that may hold the tax. Where the report has payouts, the page says which answer fits them. `tests/unit/asks.test.ts`.
+- **Where payouts are missing or differ, the result says so**, with the amount: the month, the orders, each order, the dishes, offers, combos, new prices and both CSV files. Such prices start unticked, and approving them takes one more tick. `tests/api/product.test.ts`, "what the payouts don't confirm".
+- Nothing changes where every payout matches, as in the sample.
+- Found on the way: "Commission tax amount" was read as sales tax passed on, so that cost was left out. It now counts with the commission.
+
 ## Limits
+- **Reports saved before January 2, 2027 are not asked about again.** Their months do show where the payouts don't match. Delete and add such a report again to answer the questions.
+- A payout that is missing can't be worked out. We only say that the result is not confirmed.
 - **No real app report has been tried.** The reader is built from what the apps and others publish about their columns, and tested on reports we made up. A person checks the columns before anything counts, and the app's own payout is used as a check where the report gives one.
 - **The DoorDash and Uber Eats rates came from search results**, because their sites did not let our automated visits in. Every rate can be changed, and after 20 delivery orders the real rate is used.
 - The price check was measured on a UK gift shop, not on a restaurant. It will often say "too soon to say".

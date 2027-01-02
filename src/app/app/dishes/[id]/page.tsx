@@ -7,10 +7,10 @@ import { DishForm } from "@/client/dish-form";
 import { TryPrice } from "@/client/try-price";
 import { useCost } from "@/engine/recipe";
 import { taken } from "@/engine/types";
-import { appName, book, inMonth, nowAt } from "@/product/books";
+import { appName, book, inMonth, nowAt, rateDoubts } from "@/product/books";
 import { monthName, pct, usd } from "@/product/words";
 import { pageWorkspace } from "@/server/page";
-import { Amount } from "../../parts";
+import { Amount, Doubt } from "../../parts";
 
 export const metadata: Metadata = { title: "Dish" };
 export default async function Page({ params, searchParams }: PageProps<"/app/dishes/[id]">) {
@@ -22,6 +22,7 @@ export default async function Page({ params, searchParams }: PageProps<"/app/dis
     <>
       <p className="back"><Link href="/app/dishes">Dishes</Link></p><h1>{d.name}</h1>
       {(await searchParams).saved && <p className="note good" role="status">Saved.</p>}
+      {at.length > 0 && <Doubt list={rateDoubts(b, at.map((a) => a.app))} />}
       {known && at.length > 0 ? <section className="sheet" aria-labelledby="try-h"><h2 id="try-h">Try a price</h2><TryPrice dish={{ store: d.store, food: d.food!, pack: d.pack }} at={at.map((a) => ({ app: a.app, name: appName(b, a.app), price: a.price, fees: a.rate.fees, offers: a.rate.offers, bag: a.rate.bag, from: a.rate.from, orders: a.rate.orders }))} /></section>
         : <p className="note">{!known ? "Add what the food costs you, and you will see what each sale leaves." : "Add a price on one of your apps to see what a sale there leaves."}</p>}
       <div className="split even">
