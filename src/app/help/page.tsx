@@ -8,6 +8,8 @@ const Q: [string, [string, React.ReactNode][]][] = [
     ["Do I need both an orders report and an items report?", "The orders report gives sales and fees. The items report says what was in each order. With only the first you see what the app took, but not what each dish left. If one file has both, we use it for both."],
     ["My report only gives totals for each item", "Choose \"Item totals\" and give the days it covers. We share the fees of those days over the items, and mark the result as an average."],
     ["The sum doesn't match the payout", "Look at the choice above each column. Often a tax, a tip or a second fee column is left out or read as something else. If the columns are right and an order still differs, ask the app about it."],
+    ["Why does a result say \"not confirmed\"?", "We check our sum for each order against the payout the app says it sent. When a report has no payout, or the payout differs, a fee or an offer may be missing from the sum. Then the month, the order and new prices say so, and by how much. Add a report that has the payout for each order, or look at the choice above each column."],
+    ["Why do I have to say what a column is?", "It holds money and we don't know its heading, or it can be read in two ways: who paid for an offer, a commission as dollars or as a share, sales with or without tax. A wrong guess would show too much money left, so we ask."],
     ["I added the wrong report", <>Remove it under <Link href="/app/reports">Reports</Link>. All its rows go with it.</>],
   ]],
   ["Dishes and food costs", [

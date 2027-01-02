@@ -33,7 +33,7 @@ For a real server, copy `.env.example` to `.env` and read the notes in it.
 
 ## What it does
 1. You add your menu: in-store price, app prices, and what the food costs. A cost can be one figure or a recipe.
-2. You download each app's report and add it as CSV, Excel, a zip or pasted rows. It shows how it read the columns and on how many orders its sum matches the app's own payout. You can correct any column.
+2. You download each app's report and add it as CSV, Excel, a zip or pasted rows. It shows how it read the columns and on how many orders its sum matches the app's own payout. A column with money that it doesn't know must be settled before the report is saved. You can correct any column. Where payouts are missing or differ, each result says that it is not confirmed.
 3. It shows the month, each app, each dish and each order, with the sum behind every figure.
 4. It shows what each offer cost, and how many of its orders must be new ones for it to pay.
 5. It suggests a price list for one app: up to your goal, never lower than now, never above your own limit. You change, tick and approve. You type the prices into the app yourself.

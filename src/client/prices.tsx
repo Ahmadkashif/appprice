@@ -33,13 +33,13 @@ export function PlanForm({ apps }: { apps: { id: string; name: string; offers: n
 
 const STATE: Record<string, string> = { fine: "Reaches your goal already", raise: "Reaches your goal", limit: "Stopped at your limit", never: "No price can reach this goal" };
 /** The list as it stands. Every price can be changed, and what it leaves is worked out as you type. */
-export function PriceEditor({ id, lines, rates, limit, editable }: { id: string; lines: LineRow[]; rates: Kept; limit: number; editable: boolean }) {
-  const [rows, setRows] = useState(lines.map((l) => ({ ...l, text: plainMoney(l.chosen) }))), [error, setError] = useState(""), [busy, setBusy] = useState(false), dirty = rows.some((r, i) => (cents(r.text) ?? -1) !== lines[i]!.chosen || !!r.ticked !== !!lines[i]!.ticked);
+export function PriceEditor({ id, lines, rates, limit, editable, unsure = false }: { id: string; lines: LineRow[]; rates: Kept; limit: number; editable: boolean; /** The payouts don't confirm the fees. */ unsure?: boolean }) {
+  const [rows, setRows] = useState(lines.map((l) => ({ ...l, text: plainMoney(l.chosen) }))), [error, setError] = useState(""), [busy, setBusy] = useState(false), [anyway, setAnyway] = useState(false), dirty = rows.some((r, i) => (cents(r.text) ?? -1) !== lines[i]!.chosen || !!r.ticked !== !!lines[i]!.ticked);
   const save = async (then?: "approve") => {
     setBusy(true); setError("");
     try {
       if (dirty) await send(`/api/prices/${id}`, { do: "lines", lines: rows.map((r) => ({ id: r.id, chosen: money(r.text, r.name), ticked: !!r.ticked })) }, "PATCH");
-      if (then) await send(`/api/prices/${id}`, { do: "approve" }, "PATCH");
+      if (then) await send(`/api/prices/${id}`, { do: "approve", ...(unsure ? { anyway } : {}) }, "PATCH");
       window.location.reload();
     } catch (e) { setError((e as Error).message); setBusy(false); }
   };
@@ -52,9 +52,9 @@ export function PriceEditor({ id, lines, rates, limit, editable }: { id: string;
             <td className="n" data-l="In store">{l.store === null ? "" : dollars(l.store)}</td><td className="n" data-l="Now">{dollars(l.now)}</td>
             <td className="n money" data-l="New price">{editable ? <input aria-label={`New price for ${l.name}`} inputMode="decimal" value={l.text} onChange={(e) => put({ text: e.target.value, ticked: 1 })} /> : <strong>{dollars(l.chosen)}</strong>}</td>
             <td className="n" data-l="Leaves you"><span><span className={was < 0 ? "loses" : undefined}>{dollars(was)}</span>{will !== null && will !== was && <> to <strong className={will < 0 ? "loses" : undefined}>{dollars(will)}</strong></>}</span></td>
-            <td>{p === null ? <span className="loses">Give a price such as 12.99.</span> : p === l.suggested ? <>{STATE[l.state]}{l.state === "limit" && l.needed && <>. It would take {dollars(l.needed)}.</>}</> : over ? <span>Your own price, above your {limit}% limit.</span> : p < l.now ? "Lower than now." : p === l.now ? "No change." : "Your own price."}{up && will !== null && will > 0 && <small>{was <= 0 ? "Each sale brings nothing today, so any sale at the new price is better." : `Still ahead unless you lose more than ${Math.floor(canLose(was, will) * 100)} in 100 sales.`}</small>}</td></tr>); })}
+            <td>{p === null ? <span className="loses">Give a price such as 12.99.</span> : p === l.suggested ? <>{STATE[l.state]}{unsure && l.state !== "never" && ", if the fees are right"}{l.state === "limit" && l.needed && <>. It would take {dollars(l.needed)}.</>}</> : over ? <span>Your own price, above your {limit}% limit.</span> : p < l.now ? "Lower than now." : p === l.now ? "No change." : "Your own price."}{up && will !== null && will > 0 && <small>{was <= 0 ? "Each sale brings nothing today, so any sale at the new price is better." : `Still ahead unless you lose more than ${Math.floor(canLose(was, will) * 100)} in 100 sales.`}</small>}</td></tr>); })}
       </tbody></table>
-      {editable && <><p role="alert">{error}</p><p className="row"><button type="button" disabled={busy || !count} onClick={() => void save("approve")}>Approve {count === 1 ? "1 new price" : `${count} new prices`}</button><button type="button" className="quiet" disabled={busy || !dirty} onClick={() => void save()}>Save for later</button></p><p><small>Approving puts your name on the list. Nothing changes in the app until you change it there.</small></p></>}
+      {editable && <>{unsure && <label className="tick"><input type="checkbox" checked={anyway} onChange={(e) => setAnyway(e.target.checked)} />The payouts don&apos;t confirm these fees. I want the prices I ticked anyway.</label>}<p role="alert">{error}</p><p className="row"><button type="button" disabled={busy || !count || (unsure && !anyway)} onClick={() => void save("approve")}>Approve {count === 1 ? "1 new price" : `${count} new prices`}</button><button type="button" className="quiet" disabled={busy || !dirty} onClick={() => void save()}>Save for later</button></p><p><small>Approving puts your name on the list. Nothing changes in the app until you change it there.</small></p></>}
     </>
   );
 }

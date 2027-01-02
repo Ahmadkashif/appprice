@@ -109,6 +109,35 @@ test("from sign-up to a new price, with the restaurant's own menu and reports", 
   expect(errors).toEqual([]);
 });
 
+test("a fee we don't know is settled first, and results without a payout say so", async ({ page }) => {
+  test.setTimeout(240_000);
+  const errors = watch(page);
+  await setUp(page, "Third Subs"); await page.getByRole("button", { name: "Add 2 dishes" }).click(); await page.waitForURL("**/app/dishes?added=2*");
+  const body = (cells: string) => Array.from({ length: 24 }, (_, i) => `C${i},2026-06-${String(i + 1).padStart(2, "0")},${cells}`).join("\n");
+  await addReport(page, csv("boost.csv", `Order ID,Date,Gross sales,Tax,Commission,Visibility boost\n${body("15.12,1.12,0.25,-1.50")}`));
+  const add = page.getByRole("button", { name: "Add this DoorDash report" }); await expect(page.getByRole("heading", { name: "3 things to settle first" })).toBeVisible(); await expect(add).toBeDisabled(); await checkPage(page);
+  await page.getByLabel('What is "Visibility boost"?').selectOption("other");
+  await page.getByLabel("Commission: dollars, or a share of the sales?").selectOption({ label: "A share, so 0.25 means 25% of the sales" });
+  await expect(page.getByRole("heading", { name: "One thing to settle first" })).toBeVisible();
+  await page.getByLabel("Is the sales tax inside Gross sales?").selectOption("in");
+  await expect(page.getByText("Commission is read as a share of the sales.")).toBeVisible(); await expect(page.getByText(/gives no payout for each order/)).not.toHaveClass(/good/); await expect(add).toBeEnabled(); await checkPage(page);
+  await add.click(); await page.waitForURL("**/app/reports?added=1"); await expect(page.getByText("No payout in it to check against")).toBeVisible(); await checkPage(page);
+  await addReport(page, csv("items.csv", `Order ID,Date,Item name,Quantity,Total price\n${body("Italian sub,1,14.00")}`)); await add.click(); await page.waitForURL("**/app/reports?added=1");
+  // $14.00 less $3.50 and $1.50, $4.00 of food, $0.30 box and $0.50 bag leaves $4.20, 24 times.
+  await page.goto("/app"); await expect(page.getByRole("heading", { name: "By our sum $100.80 was left, and that is not confirmed." })).toBeVisible(); await expect(page.locator("[data-part=doubt]")).toContainText("gives no payout for these 24 orders"); await checkPage(page);
+  await page.getByRole("link", { name: "See the orders" }).click(); await expect(page.getByText("No payout to check").first()).toBeVisible(); await checkPage(page);
+  await page.getByRole("link", { name: "C23", exact: true }).click(); await page.waitForURL(/orders\/./); await expect(page.locator("[data-part=doubt]")).toContainText("gives no payout for this order"); await checkPage(page);
+  await page.goto("/app/prices"); await expect(page.locator("[data-part=doubt]")).toBeVisible(); await page.getByLabel("Share to keep, %").fill("40"); await page.getByRole("button", { name: "Suggest prices" }).click(); await page.waitForURL(/prices\/[\w-]+$/);
+  await expect(page.getByText(/if the fees are right/).first()).toBeVisible(); await page.getByLabel("Change Wings").check();
+  const approve = page.getByRole("button", { name: /^Approve 1 new price/ }); await expect(approve).toBeDisabled(); await page.getByLabel(/I want the prices I ticked anyway/).check(); await approve.click();
+  await expect(page.getByText(/^Approved by Owner on/)).not.toHaveClass(/good/); await checkPage(page);
+
+  // An offer that only shows in the payout.
+  await addReport(page, csv("paid.csv", `Order ID,Date,Subtotal,Commission,Net payout\n${body("14.00,-3.50,8.50").replaceAll("C", "D").replaceAll("2026-06", "2026-07")}`));
+  await expect(page.getByText(/own payout on 0 of 24/)).not.toHaveClass(/good/); await checkPage(page); await add.click(); await page.waitForURL("**/app/reports?added=1");
+  await expect(page.getByText(/\$48\.00 less than our sum/)).toBeVisible(); expect(errors).toEqual([]);
+});
+
 test("a recipe, an offer, a combo and a zip of item totals", async ({ page }) => {
   test.setTimeout(240_000);
   const errors = watch(page);

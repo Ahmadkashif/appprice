@@ -1,4 +1,4 @@
-import { cents } from '../money.ts'
+import { cents, share } from '../money.ts'
 import { daysBetween, isDay } from '../dates.ts'
 import { addFees, type Charge, type Fee, type Fees, FEES, type Line, noFees, type Order, type OrderKind, taken } from '../types.ts'
 
@@ -19,12 +19,14 @@ export const FIELDS: Record<Kind, Given[]> = {
 }
 
 // The first pattern that fits a heading wins, so the narrow ones come first. "skip" is a column we know and leave out.
-const HEAD: Record<Kind, [Field | 'skip', RegExp][]> = {
+// "ask" is money whose side we can't tell from the heading.
+const HEAD: Record<Kind, [Field | 'skip' | 'ask', RegExp][]> = {
   orders: [
-    ['skip', /funded by (doordash|uber|grubhub|the app|third)|(doordash|uber|grubhub)[ -]funded|payout (date|id|status|time)|deposit (date|id)|currency|customer (name|id)|^(store|restaurant|merchant|location|menu|item)s?( (name|id|uuid|number|address|sku))?$|item (qty|quantity|count|price)|% |\brate\b|percent/i],
+    ['skip', /(funded|paid|covered) by (doordash|uber|grubhub|the app|the platform|third)|(doordash|uber|grubhub)[ -]funded|payout (date|id|status|time)|deposit (date|id)|currency|customer (name|id)|^(store|restaurant|merchant|location|menu|item)s?( (name|id|uuid|number|address|sku))?$|item (qty|quantity|count|price)|% |\brate\b|percent/i],
+    ['commission', /(commission|service fee|marketplace fee).*\btax\b/i],
     ['tax', /tax.*(passed|remit|sales|subtotal)|(subtotal|sales) tax|^tax(es)?$|tax (amount|total)/i],
     ['commission', /commission|service fee|delivery fee.*(charged|paid by)|marketplace fee/i], ['processing', /process|card fee|payment fee/i],
-    ['discount', /discount|promo|offer|coupon|loyalty/i], ['marketing', /market|\bads?\b|advert|sponsor/i], ['refund', /refund|error|chargeback|cancel/i], ['tip', /\btips?\b|gratuity/i],
+    ['ask', /(\bplatform|\bapp\b|third.party).*(discount|promo|offer|coupon|loyalty|credit)/i], ['discount', /discount|promo|offer|coupon|loyalty/i], ['marketing', /market|\bads?\b|advert|sponsor/i], ['refund', /refund|error|chargeback|cancel/i], ['tip', /\btips?\b|gratuity/i],
     ['paid', /payout|net (total|pay|earn|amount)|you (earn|receive)|deposit|total paid|earnings/i], ['gives', /credit|reimburs|adjust|amend/i], ['other', /\bfee\b|\bfees\b|charge/i],
     ['what', /transaction type|description|event|row type|status/i], ['kind', /delivery type|order type|fulfil|channel|dining|service type/i],
     ['ref', /order\s*(uuid|id|no\b|num|#|ref)|^order$|transaction id|^id$/i], ['day', /date|time|placed|^day$/i], ['sales', /subtotal|food sales|gross|sales|^amount$/i],
@@ -37,16 +39,21 @@ const HEAD: Record<Kind, [Field | 'skip', RegExp][]> = {
 export type Columns = (Field | null)[]
 /** How rows with the same order number go together: each is a further part to add, or the same order written again for each item. */
 export type Repeat = 'add' | 'same'
-export type Guess = { head: number; columns: Columns; repeat: Repeat }
+export type Guess = {
+  head: number; columns: Columns; repeat: Repeat;
+  /** Columns a person decided on, also the ones to leave out. */ settled?: number[];
+  /** A fee column that holds a share of the sales, such as 0.30 or 30, and not dollars. */ unit?: Record<string, 'money' | 'share'>;
+  /** Whether the sales hold the sales tax. Not there: nobody said, and it counts as before tax. */ tax?: 'in' | 'out'; /** The sales tax in percent, when the report doesn't give the tax. */ taxRate?: number;
+}
 
 export function guess(rows: string[][], kind: Kind): Guess {
-  const find = (c: string) => (c.trim() && c.length < 90 && cents(c) === null ? HEAD[kind].find(([, re]) => re.test(c.replace(/_/g, ' ')))?.[0] ?? null : null)
+  const find = (c: string) => headed(c, kind)
   let head = -1, best = 1
-  rows.slice(0, 40).forEach((r, i) => { const n = new Set(r.map(find).filter((f) => f && f !== 'skip')).size; if (n > best) { best = n; head = i } })
-  const names = rows[head] ?? [], columns: Columns = names.map((n) => { const f = find(n); return f === 'skip' ? null : f }), body = rows.slice(head + 1, head + 200)
+  rows.slice(0, 40).forEach((r, i) => { const n = new Set(r.map(find).filter((f) => f && f !== 'skip' && f !== 'ask')).size; if (n > best) { best = n; head = i } })
+  const names = rows[head] ?? [], columns: Columns = names.map((n) => { const f = find(n); return f === 'skip' || f === 'ask' ? null : f }), body = rows.slice(head + 1, head + 200)
   const filled = (i: number) => body.filter((r) => (r[i] ?? '').trim()).length, ok: Partial<Record<Field, (s: string) => boolean>> = { day: (s) => dayOf(s) !== null, sales: isMoney, paid: isMoney, amount: isMoney, price: isMoney, store: isMoney, app: isMoney, food: isMoney, pack: isMoney, qty: isMoney }
   // A column that cannot be read as its heading says is no use, such as a time without a day.
-  columns.forEach((f, i) => { const is = f && (ok[f] ?? (FIELDS[kind].find((x) => x.field === f)?.many ? isMoney : null)); if (is && filled(i) && body.filter((r) => (r[i] ?? '').trim() && !is(r[i]!)).length > filled(i) / 2) columns[i] = null })
+  columns.forEach((f, i) => { const is = f && (ok[f] ?? (FIELDS[kind].find((x) => x.field === f)?.many ? (isFee(f) ? isCost : isMoney) : null)); if (is && filled(i) && body.filter((r) => (r[i] ?? '').trim() && !is(r[i]!)).length > filled(i) / 2) columns[i] = null })
   for (const { field, many } of FIELDS[kind]) {
     const at = columns.flatMap((f, i) => (f === field ? [i] : []))
     if (at.length < 2) continue
@@ -55,9 +62,41 @@ export function guess(rows: string[][], kind: Kind): Guess {
       for (const i of at) if (i !== keep) columns[i] = null
     } else if (!many) { const keep = at.reduce((a, b) => (score(names[b]!, field) + filled(b) / 1e4 > score(names[a]!, field) + filled(a) / 1e4 ? b : a)); for (const i of at) if (i !== keep) columns[i] = null }
   }
-  return { head, columns, repeat: kind === 'orders' ? repeats(rows, head, columns) : 'add' }
+  if (kind !== 'orders') return { head, columns, repeat: 'add' }
+  // A rate stands in for the commission when the report gives no amount.
+  if (!columns.includes('commission')) { const i = names.findIndex((n) => /commission|service fee|marketplace fee/i.test(n) && SHARE.test(n)); if (i >= 0 && filled(i)) columns[i] = 'commission' }
+  const g: Guess = { head, columns, repeat: repeats(rows, head, columns) }, unit: NonNullable<Guess['unit']> = {}
+  columns.forEach((f, i) => { if (isFee(f) && SHARE.test(names[i]!)) unit[i] = 'share' })
+  if (columns.some((f, i) => f === 'sales' && TAX_IN.test(names[i]!))) g.tax = 'in'
+  // The app's own payout can prove that a column holds a share.
+  for (const i of shares(rows, g)) if (!unit[i]) { const as = (u: 'money' | 'share') => takeOrders(rows, { ...g, unit: { ...unit, [i]: u } }), m = as('money'), s = as('share'); if (proven(s) && s.fits > m.fits) unit[i] = 'share' }
+  if (Object.keys(unit).length) g.unit = unit
+  return g
 }
-const isMoney = (s: string) => cents(s) !== null || /^(n\/?a|-+)$/i.test(s.trim())
+const SHARE = /%|percent|\brate\b/i
+export const TAX_IN = /(incl|with|after|plus)[a-z.]*( sales)? tax|tax[- ](in\b|incl)/i
+/** What a heading stands for, "skip" when we know it and leave it out, "ask" when it can be either side, null when we don't know it. */
+export const headed = (c: string, kind: Kind) => (c.trim() && c.length < 90 && cents(c) === null ? HEAD[kind].find(([, re]) => re.test(c.replace(/_/g, ' ')))?.[0] ?? null : null)
+export const isFee = (f: Field | null | undefined): f is Fee => (FEES as readonly string[]).includes(f ?? '')
+/** "30%" or "27.5 %" as a fraction. */
+const share_ = (s: string) => { const m = /^-?\(?\s*-?(\d{1,3}(?:\.\d+)?)\s*%\)?$/.exec(s.trim()); return m ? +m[1]! / 100 : null }
+const isCost = (s: string) => isMoney(s) || share_(s) !== null
+/** Do the payouts explain nearly every order? */
+export const proven = (r: Pick<OrdersRead, 'orders' | 'told' | 'fits'>) => r.orders.length > 0 && r.told >= r.orders.length * 0.9 && r.fits >= r.told * 0.9
+/** Fee columns whose numbers look more like a share of the sales than like dollars. */
+export function shares(rows: string[][], { head, columns }: Pick<Guess, 'head' | 'columns'>): number[] {
+  const body = rows.slice(head + 1), at = columns.flatMap((f, i) => (f === 'sales' ? [i] : []))
+  return columns.flatMap((f, i) => {
+    if (!isFee(f) || f === 'refund' || f === 'other') return []
+    const two = body.flatMap((r) => { const v = Math.abs(Number((r[i] ?? '').replace(/[$,()\s]/g, '')) || 0), s = at.reduce((n, c) => n + (cents(r[c] ?? '') ?? 0), 0) / 100; return v && s > 0 && isMoney(r[i]!) ? [[v, s]] : [] })
+    if (!two.length) return []
+    const parts = two.map(([v, s]) => v! / s!).sort((a, b) => a - b), mid = parts[parts.length >> 1]!, vs = new Set(two.map((x) => x[0])), ss = new Set(two.map((x) => x[1])), top = Math.max(...vs), same = ss.size >= 3 && vs.size <= 3 && vs.size * 2 <= ss.size
+    // A commission follows the sales. One that stays put, or is next to nothing or over half, is likely a rate.
+    if (f === 'commission') return mid < 0.04 || mid > 0.5 || same ? [i] : []
+    return top < 0.1 || (f !== 'processing' && top <= 1) || (f !== 'discount' && vs.size === 1 && ss.size >= 3 && Number.isInteger(top) && top <= 30) ? [i] : []
+  })
+}
+export const isMoney = (s: string) => cents(s) !== null || /^(n\/?a|-+)$/i.test(s.trim())
 /** Of two columns that could be the same thing, the likelier one. */
 const score = (n: string, f: Field) => (f === 'ref' ? (/uuid/i.test(n) ? 3 : /order\s*(id|no|num|#)/i.test(n) ? 2 : /order/i.test(n) ? 1 : 0) : f === 'day' ? (/order|placed|local/i.test(n) ? 1 : 0) + (/date/i.test(n) ? 1 : 0) - (/utc/i.test(n) ? 1 : 0) : f === 'paid' ? (/net|payout/i.test(n) ? 1 : 0) : f === 'item' ? (/name|title|^item$|^dish$/i.test(n) ? 1 : 0) : 0)
 
@@ -91,22 +130,26 @@ export type OrdersRead = { orders: ReadOrder[]; events: Event[]; charges: Omit<C
 const TOTAL = /^\s*(grand |sub-?)?totals?\b/i
 
 /** Each order once, with its rows added. Costs come out as positive numbers whichever sign the file uses. */
-export function takeOrders(rows: string[][], { head, columns, repeat }: Guess): OrdersRead {
+export function takeOrders(rows: string[][], { head, columns, repeat, unit = {}, tax: taxed, taxRate }: Guess): OrdersRead {
   const at = (f: Field) => columns.flatMap((x, i) => (x === f ? [i] : [])), one = (r: string[], f: Field) => (r[at1[f] ?? -1] ?? '').trim(), at1: Partial<Record<Field, number>> = {}
   columns.forEach((f, i) => { if (f && at1[f] === undefined) at1[f] = i })
   const body = rows.slice(head + 1), wrong: Wrong[] = []
   // Some files write a fee as -4.20 and some as 4.20. A refunded fee has the other sign, so the column as a whole decides.
   const flip = columns.map((f, i) => (f && (FEES as readonly string[]).includes(f) && body.reduce((n, r) => n + (cents(r[i] ?? '') ?? 0), 0) < 0 ? -1 : 1))
-  const sum = (r: string[], f: Field) => at(f).reduce((n, i) => n + (cents(r[i] ?? '') ?? 0) * flip[i]!, 0)
+  const num = (s: string) => Math.abs(Number(s.replace(/[$,()\s]/g, '')) || 0), whole = columns.map((f, i) => unit[i] === 'share' && isFee(f) && body.some((r) => num(r[i] ?? '') > 1))
+  const sum = (r: string[], f: Field) => at(f).reduce((n, i) => n + (cents(r[i] ?? '') ?? 0) * flip[i]!, 0), taxGiven = at('tax').some((i) => body.some((r) => cents(r[i] ?? '')))
+  // A share is of the food sales before tax.
+  const cost = (r: string[], f: Fee, sales: number) => at(f).reduce((n, i) => { const t = r[i] ?? '', p = share_(t) ?? (unit[i] === 'share' ? num(t) / (whole[i] ? 100 : 1) : null); return n + (p === null ? (cents(t) ?? 0) * flip[i]! : share(sales, Math.round(p * 1e6), 1e6)) }, 0)
   const seen = new Set<string>(), charges: OrdersRead['charges'] = [], events: Event[] = [], last = rows[head]?.join('|')
   body.forEach((r, i) => {
     const row = head + 2 + i, text = r.join('').trim(), ref = one(r, 'ref').replace(/^#\s*/, '')
     if (!text || r.join('|') === last || (TOTAL.test(r.find((c) => c.trim()) ?? '') && !dayOf(one(r, 'day')))) return
-    const bad = columns.flatMap((f, c) => (f && FIELDS.orders.find((x) => x.field === f)?.many && (r[c] ?? '').trim() && !isMoney(r[c]!) ? [r[c]!] : []))
+    const bad = columns.flatMap((f, c) => (f && FIELDS.orders.find((x) => x.field === f)?.many && (r[c] ?? '').trim() && !(isFee(f) ? isCost : isMoney)(r[c]!) ? [r[c]!] : []))
     if (bad.length) { wrong.push({ row, why: `"${bad[0]}" is not an amount.` }); return }
     const day = dayOf(one(r, 'day')); if (!day) { wrong.push({ row, why: one(r, 'day') ? `"${one(r, 'day')}" is not a full date.` : 'There is no date.' }); return }
-    const fees = noFees(); for (const f of FEES) fees[f] = sum(r, f); fees.other -= sum(r, 'gives')
-    const sales = sum(r, 'sales'), paidText = one(r, 'paid'), paid = paidText ? cents(paidText) : null, tax = sum(r, 'tax'), tip = sum(r, 'tip')
+    const gross = sum(r, 'sales'), sales = taxed !== 'in' ? gross : taxGiven ? gross - sum(r, 'tax') : share(gross, 10_000, Math.round(10_000 + (taxRate ?? 0) * 100)), tax = taxed === 'in' ? gross - sales : sum(r, 'tax'), tip = sum(r, 'tip')
+    const fees = noFees(); for (const f of FEES) fees[f] = cost(r, f, sales); fees.other -= sum(r, 'gives')
+    const paidText = one(r, 'paid'), paid = paidText ? cents(paidText) : null
     if (!ref || /^(n\/?a|-+|none|null)$/i.test(ref)) {
       const amount = taken(fees) - sales || (paid === null ? 0 : -paid)
       if (amount) charges.push({ day, what: one(r, 'what').slice(0, 120) || 'Charge without an order', amount }); return
